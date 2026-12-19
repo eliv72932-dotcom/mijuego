@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi juego - Perfil</title>
+<style>
+  :root{--bg:#14161c;--panel:#23262f;--line:#3a3e4a;--gold:#f5b800;--text:#eceef3;--muted:#9aa0ae;--err:#ff6b6b}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:16px}
+  .card{width:100%;max-width:420px;background:var(--panel);border:2px solid var(--line);border-radius:6px;padding:24px}
+  h1{margin:0 0 16px;font-size:24px;color:var(--gold)}
+  label{display:block;margin:12px 0 4px;color:var(--muted);font-size:14px}
+  input{width:100%;padding:12px;background:var(--bg);border:2px solid var(--line);border-radius:4px;color:var(--text);font-size:16px}
+  input:focus{outline:2px solid var(--gold);border-color:var(--gold)}
+  button{width:100%;margin-top:16px;padding:14px;background:var(--gold);color:#1a1300;border:0;border-radius:4px;font-size:16px;font-weight:700;cursor:pointer}
+  button.sec{background:transparent;color:var(--text);border:2px solid var(--line)}
+  button:disabled{opacity:.5}
+  #msg{min-height:20px;margin-top:12px;color:var(--err);font-size:14px}
+  .hidden{display:none}
+  .row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+  .row span:first-child{color:var(--muted)}
+  .xpbar{height:10px;background:var(--bg);border-radius:5px;margin-top:8px;overflow:hidden}
+  .xpbar div{height:100%;background:var(--gold);width:0}
+  .id{display:flex;gap:8px;align-items:center}
+  .id button{width:auto;margin:0;padding:6px 12px;font-size:14px}
+  .switch{margin-top:16px;text-align:center;color:var(--muted);font-size:14px}
+  .switch a{color:var(--gold);cursor:pointer;text-decoration:underline}
+</style>
+</head>
+<body>
+
+<div class="card" id="authView">
+  <h1 id="authTitle">Iniciar sesión</h1>
+  <div id="nameWrap" class="hidden">
+    <label for="name">Nombre de jugador</label>
+    <input id="name" maxlength="16" autocomplete="nickname">
+  </div>
+  <label for="email">Correo</label>
+  <input id="email" type="email" autocomplete="email">
+  <label for="pass">Contraseña (mínimo 6 caracteres)</label>
+  <input id="pass" type="password" autocomplete="current-password">
+  <button id="authBtn">Entrar</button>
+  <div id="msg" role="alert"></div>
+  <div class="switch"><span id="switchText">¿No tienes cuenta?</span> <a id="switchLink">Crear cuenta</a></div>
+</div>
+
+<div class="card hidden" id="profileView">
+  <h1 id="pName">Jugador</h1>
+  <div class="row"><span>Nivel</span><span id="pLevel">1</span></div>
+  <div class="row"><span>XP</span><span id="pXp">0/100</span></div>
+  <div class="xpbar"><div id="xpFill"></div></div>
+  <div class="row"><span>ID de jugador</span>
+    <span class="id"><span id="pId">-</span><button id="copyBtn">Copiar</button></span></div>
+  <div class="row"><span>Diamantes</span><span id="pDia">0</span></div>
+  <button class="sec" id="logoutBtn">Cerrar sesión</button>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, updateProfile }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyD1HDU0Q53EU0pKPNakhw2MH7Jt7Z_o4GY",
+  authDomain: "blockroyale-7e1ba.firebaseapp.com",
+  projectId: "blockroyale-7e1ba",
+  storageBucket: "blockroyale-7e1ba.firebasestorage.app",
+  messagingSenderId: "800647579778",
+  appId: "1:800647579778:web:d237ddaa98b377b6e68c9b"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+let registering = false;
+
+const errores = {
+  "auth/invalid-email":"El correo no es válido.",
+  "auth/missing-password":"Escribe una contraseña.",
+  "auth/weak-password":"La contraseña debe tener al menos 6 caracteres.",
+  "auth/email-already-in-use":"Ese correo ya tiene cuenta. Inicia sesión.",
+  "auth/invalid-credential":"Correo o contraseña incorrectos.",
+  "auth/network-request-failed":"Sin conexión. Revisa tu internet.",
+  "auth/operation-not-allowed":"Activa Correo/contraseña en Authentication."
+};
+const say = t => $("msg").textContent = t || "";
+
+function setMode(reg){
+  registering = reg; say("");
+  $("authTitle").textContent = reg ? "Crear cuenta" : "Iniciar sesión";
+  $("authBtn").textContent = reg ? "Crear cuenta" : "Entrar";
+  $("nameWrap").classList.toggle("hidden", !reg);
+  $("switchText").textContent = reg ? "¿Ya tienes cuenta?" : "¿No tienes cuenta?";
+  $("switchLink").textContent = reg ? "Iniciar sesión" : "Crear cuenta";
+}
+$("switchLink").onclick = () => setMode(!registering);
+
+function randomId(){ return String(Math.floor(10000000 + Math.random()*90000000)); }
+
+async function createProfile(user, name){
+  const data = { name, playerId: randomId(), level:1, xp:0, diamonds:0, createdAt: serverTimestamp() };
+  await setDoc(doc(db,"users",user.uid), data);
+  return data;
+}
+
+$("authBtn").onclick = async () => {
+  say(""); $("authBtn").disabled = true;
+  const email = $("email").value.trim(), pass = $("pass").value;
+  try{
+    if(registering){
+      const name = $("name").value.trim();
+      if(name.length < 3){ say("El nombre necesita al menos 3 caracteres."); return; }
+      const cred = await createUserWithEmailAndPassword(auth,email,pass);
+      await updateProfile(cred.user,{displayName:name});
+      await createProfile(cred.user,name);
+    }else{
+      await signInWithEmailAndPassword(auth,email,pass);
+    }
+  }catch(e){
+    say(errores[e.code] || ("Error: " + e.code));
+  }finally{ $("authBtn").disabled = false; }
+};
+
+async function showProfile(user){
+  let snap = await getDoc(doc(db,"users",user.uid));
+  const p = snap.exists() ? snap.data() : await createProfile(user, user.displayName || "Jugador");
+  $("pName").textContent = p.name;
+  $("pLevel").textContent = p.level;
+  $("pXp").textContent = p.xp + "/100";
+  $("xpFill").style.width = Math.min(100,p.xp) + "%";
+  $("pId").textContent = p.playerId;
+  $("pDia").textContent = p.diamonds;
+}
+
+onAuthStateChanged(auth, async user => {
+  $("authView").classList.toggle("hidden", !!user);
+  $("profileView").classList.toggle("hidden", !user);
+  if(user){
+    try{ await showProfile(user); }
+    catch(e){ $("pName").textContent = "No se pudo cargar el perfil"; console.error(e); }
+  }
+});
+
+$("logoutBtn").onclick = () => signOut(auth);
+$("copyBtn").onclick = async () => {
+  try{ await navigator.clipboard.writeText($("pId").textContent); $("copyBtn").textContent="Copiado"; }
+  catch{ $("copyBtn").textContent="Copia a mano"; }
+  setTimeout(()=>$("copyBtn").textContent="Copiar",1500);
+};
+</script>
+</body>
+</html>
